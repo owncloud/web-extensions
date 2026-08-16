@@ -61,6 +61,8 @@ services:
       - ./packages/web-app-jupyter/dist:/web/apps/jupyter
       - ./packages/web-app-space-report/dist:/web/apps/space-report
       - ./packages/web-app-ai-project-board-view/dist:/web/apps/ai-project-board-view
+      - ./packages/web-app-jitsi-conference/dist:/web/apps/jitsi-conference
+      - ./packages/web-app-jitsi-conference/tests/config/manifest.json:/web/apps/jitsi-conference/manifest.json
     depends_on:
       - traefik
 
