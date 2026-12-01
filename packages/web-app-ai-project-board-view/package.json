@@ -17,19 +17,19 @@
     "@ownclouders/web-pkg": "^12.5.0"
   },
   "devDependencies": {
-    "@ownclouders/extension-sdk": "12.5.0",
-    "@ownclouders/tsconfig": "0.0.6",
+    "@ownclouders/extension-sdk": "12.5.1",
+    "@ownclouders/tsconfig": "0.0.7",
     "@types/node": "22.19.19",
     "@vue/test-utils": "^2.4.6",
     "eslint": "9.39.4",
     "happy-dom": "^20.14.5",
-    "prettier": "3.9.5",
+    "prettier": "3.10.1",
     "typescript": "5.9.3",
     "vite": "7.2.2",
     "vitest": "4.1.10",
-    "vue": "^3.5.40",
+    "vue": "^3.5.46",
     "vue-router": "^5.2.0",
-    "vue-tsc": "3.3.7",
+    "vue-tsc": "3.3.14",
     "vue3-gettext": "^2.4.0"
   }
 }
