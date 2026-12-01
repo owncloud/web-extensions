@@ -1,7 +1,7 @@
 # jitsi-conference full-stack example
 
 A complete, self-contained Docker Compose stack for exercising this PR end to end: oCIS, Keycloak
-(shared identity provider for both oCIS and jitsi-admin, per [`DECISIONS.md`](../../../DECISIONS.md)
+(shared identity provider for both oCIS and jitsi-admin, per [`DECISIONS.md`](../docs/DECISIONS.md)
 D2), [H2-invent/jitsi-admin](https://github.com/H2-invent/jitsi-admin) (its own MariaDB + websocket
 hub), [LiveKit](https://livekit.io) as the meeting backend jitsi-admin schedules rooms on, LiveKit's
 official demo frontend so you can actually join a call in a browser, and Mailpit to catch the emails

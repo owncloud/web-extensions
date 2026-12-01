@@ -185,8 +185,8 @@ export function sanitizeRoomRequest(
 //
 // Field names below (`name`/`email`/`server`/`start`/`duration` on room
 // creation, `room`/`email` on invites) are a best-effort reconstruction from
-// reading H2-invent/jitsi-admin's Symfony controllers (see ARCHAEOLOGY.md
-// §1.1) — not verified against a live instance. Confirm against your
+// reading H2-invent/jitsi-admin's Symfony controllers (see
+// packages/web-app-jitsi-conference/docs/ARCHAEOLOGY.md §1.1) — not verified against a live instance. Confirm against your
 // jitsi-admin version's actual API contract before relying on this in
 // production; adjust here if it doesn't match.
 // ---------------------------------------------------------------------------

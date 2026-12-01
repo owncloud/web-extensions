@@ -3,7 +3,7 @@
 Server-side sidecar for the `jitsi-conference` extension's "Call all Space members" feature (see
 `../web-app-jitsi-conference/README.md`). It exists because jitsi-admin's room-provisioning API
 (`/api/v1/room`, `/api/v1/user`) authenticates with a static, per-server API key rather than a
-forwarded end-user token (see `DECISIONS.md`, D3) — a browser extension cannot hold that key
+forwarded end-user token (see `../web-app-jitsi-conference/docs/DECISIONS.md`, D3) — a browser extension cannot hold that key
 itself, so this proxy holds it instead and only ever accepts requests from an already-authenticated
 oCIS user.
 
@@ -36,7 +36,7 @@ oCIS user.
 
 The exact field names used when calling jitsi-admin's `/api/v1/room` and `/api/v1/user` (`name`,
 `email`, `server`, `start`, `duration`, `room`) are a best-effort reconstruction from reading
-H2-invent/jitsi-admin's Symfony controller source (see `../../ARCHAEOLOGY.md` §1.1) — this proxy has
+H2-invent/jitsi-admin's Symfony controller source (see `../web-app-jitsi-conference/docs/ARCHAEOLOGY.md` §1.1) — this proxy has
 not been exercised against a live jitsi-admin instance. Before relying on this in production, verify
 the request/response contract against your jitsi-admin version (its Wiki's `API-Endpoints` page is
 the best starting point) and adjust `src/index.ts`'s `createJitsiAdminRoom`/
