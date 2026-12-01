@@ -46,8 +46,10 @@ which fit the shared file without changing it for everyone else. Run this one st
    there, jitsi-admin may grant that role to whichever account registers first instead), go to the
    admin **Server** settings, and register a Server pointing at this stack's LiveKit instance
    (`https://livekit.owncloud.test`, API key/secret from your `.env`). Copy the API key jitsi-admin
-   generates for that Server and the Server's identifier into `.env`'s `JITSI_ADMIN_API_KEY` /
-   `JITSI_ADMIN_SERVER`, then:
+   generates for that Server and the Server's URL, exactly as you entered it there, into `.env`'s
+   `JITSI_ADMIN_API_KEY` / `JITSI_ADMIN_SERVER`. Every oCIS user who should be able to start a
+   call also needs access to that Server in jitsi-admin (see the proxy README's "Known
+   limitation"). Then:
 
    ```
    docker compose up -d --force-recreate jitsi-admin-proxy

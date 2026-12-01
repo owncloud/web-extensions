@@ -25,20 +25,28 @@ oCIS user.
 | `OCIS_URL` | yes | Base URL of the oCIS instance; used both for the origin check and OIDC discovery. |
 | `JITSI_ADMIN_URL` | yes | Base URL of the jitsi-admin instance. |
 | `JITSI_ADMIN_API_KEY` | yes | The registered `Server`'s API key in jitsi-admin — a service credential, never a user token. |
-| `JITSI_ADMIN_SERVER` | yes | Identifies which jitsi-admin `Server` (registered Jitsi/LiveKit backend) new rooms are created on. |
+| `JITSI_ADMIN_SERVER` | yes | URL of the jitsi-admin `Server` (registered Jitsi/LiveKit backend) new rooms are created on, exactly as registered in jitsi-admin. |
 | `PORT` | no | Listen port, defaults to `3031`. |
 | `ROOM_DURATION_MINUTES` | no | Duration passed to jitsi-admin when creating a room, defaults to `60`. |
 | `MAX_PARTICIPANTS` | no | Hard cap on participants per request, defaults to `50`. |
 | `RATE_LIMIT_RPM` | no | Requests per user per rolling minute, defaults to `10`. |
 | `REQUEST_TIMEOUT_MS` | no | Timeout for the jitsi-admin API calls, defaults to `15000`. |
 
-## A caveat worth reading before deploying this
+## jitsi-admin API contract
 
-The exact field names used when calling jitsi-admin's `/api/v1/room` and `/api/v1/user` (`name`,
-`email`, `server`, `start`, `duration`, `room`) are a best-effort reconstruction from reading
-H2-invent/jitsi-admin's Symfony controller source (see `../web-app-jitsi-conference/docs/ARCHAEOLOGY.md` §1.1) — this proxy has
-not been exercised against a live jitsi-admin instance. Before relying on this in production, verify
-the request/response contract against your jitsi-admin version (its Wiki's `API-Endpoints` page is
-the best starting point) and adjust `src/index.ts`'s `createJitsiAdminRoom`/
-`inviteJitsiAdminParticipant` functions if it doesn't match — they're deliberately kept small and
-isolated for exactly this reason.
+Verified against a live `h2invent/jitsi-admin-main` instance:
+
+- Parameters are sent **form-encoded**. jitsi-admin reads them with Symfony's `$request->get()`,
+  which ignores a JSON body.
+- `POST /api/v1/room` takes `name`, `email` (the room owner), `server` (the Server's URL),
+  `start` and `duration`, and returns the room's `uid`.
+- `POST /api/v1/user` takes `uid` (the room's uid) and `email` of the participant to invite.
+  jitsi-admin then sends the invitation email itself.
+- Failures such as a wrong API key are returned as **HTTP 200** with
+  `{"error": true, "text": "..."}`, so the proxy checks the `error` flag, not just the status.
+
+## Known limitation: the caller must be a jitsi-admin user of the Server
+
+jitsi-admin looks the Server up by its URL, the API key **and** the room owner's email. The proxy
+passes the calling oCIS user's email as the owner, so room creation fails with
+`No Server found` unless that user exists in jitsi-admin and has access to the configured Server.

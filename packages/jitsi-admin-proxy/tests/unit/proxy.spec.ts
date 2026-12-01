@@ -179,20 +179,36 @@ async function sendRequest(
   await pending
 }
 
+type JitsiAdminCall = { url: string; contentType: string; params: URLSearchParams }
+
+/**
+ * Mocks oCIS OIDC discovery/userinfo and jitsi-admin's API. The jitsi-admin
+ * mock mirrors the real contract (verified against a live
+ * h2invent/jitsi-admin-main instance): parameters are read as form fields
+ * (a JSON body is ignored and yields a 500), the invite endpoint looks rooms
+ * up by `uid`, and application-level failures come back as HTTP 200 with
+ * `{"error": true, "text": ...}`.
+ */
 function stubOidcAndJitsiAdmin({
   sub = 'user-1',
   email = 'caller@example.test',
-  roomResponse = { ok: true, body: { uid: 'room-123' } },
-  inviteOk = () => true
+  roomResponse = { status: 200, body: { error: false, uid: 'room-123', text: 'ok' } },
+  inviteResponse = (invitee: string) => ({
+    error: false,
+    uid: 'room-123',
+    user: invitee,
+    text: 'ok'
+  })
 }: {
   sub?: string
   email?: string
-  roomResponse?: { ok: boolean; status?: number; body?: unknown }
-  inviteOk?: (email: string) => boolean
+  roomResponse?: { status: number; body: unknown }
+  inviteResponse?: (email: string) => unknown
 } = {}) {
+  const jitsiAdminCalls: JitsiAdminCall[] = []
   vi.stubGlobal(
     'fetch',
-    vi.fn((url: string) => {
+    vi.fn((url: string, init?: RequestInit) => {
       if (url.includes('.well-known/openid-configuration')) {
         return Promise.resolve({
           ok: true,
@@ -202,21 +218,32 @@ function stubOidcAndJitsiAdmin({
       if (url.includes('/userinfo')) {
         return Promise.resolve({ ok: true, json: async () => ({ sub, email }) })
       }
-      if (url.endsWith('/api/v1/room')) {
-        return Promise.resolve({
-          ok: roomResponse.ok,
-          status: roomResponse.status ?? (roomResponse.ok ? 200 : 500),
-          text: async () => JSON.stringify(roomResponse.body ?? {})
-        })
-      }
-      if (url.endsWith('/api/v1/user')) {
-        // crude: pull the email back out of the call by inspecting the last fetch args
-        return Promise.resolve({ ok: true })
+      if (url.endsWith('/api/v1/room') || url.endsWith('/api/v1/user')) {
+        const headers = new Headers(init?.headers)
+        const contentType = headers.get('content-type') ?? ''
+        const params = new URLSearchParams(typeof init?.body === 'string' ? init.body : '')
+        jitsiAdminCalls.push({ url, contentType, params })
+        const respond = (status: number, body: unknown) =>
+          Promise.resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            text: async () => (typeof body === 'string' ? body : JSON.stringify(body))
+          })
+        if (!contentType.startsWith('application/x-www-form-urlencoded')) {
+          return respond(500, '<html>500 - Internal error</html>')
+        }
+        if (url.endsWith('/api/v1/room')) {
+          return respond(roomResponse.status, roomResponse.body)
+        }
+        if (params.get('uid') !== 'room-123') {
+          return respond(500, '<html>500 - Internal error</html>')
+        }
+        return respond(200, inviteResponse(params.get('email') ?? ''))
       }
       return Promise.reject(new Error(`unexpected fetch url: ${url}`))
     })
   )
-  void inviteOk
+  return { jitsiAdminCalls }
 }
 
 describe('handleRequest', () => {
@@ -242,7 +269,7 @@ describe('handleRequest', () => {
   })
 
   it('creates a room and reports invited/failed participants', async () => {
-    stubOidcAndJitsiAdmin()
+    const { jitsiAdminCalls } = stubOidcAndJitsiAdmin()
     const req = makeMockReq()
     const res = makeMockRes()
     await sendRequest(req, res, {
@@ -254,21 +281,64 @@ describe('handleRequest', () => {
     expect(body.roomCreated).toBe(true)
     expect(body.invited).toBe(1)
     expect(body.failed).toEqual([{ email: 'not-an-email', error: 'invalid or missing email' }])
+
+    const [create, invite] = jitsiAdminCalls
+    expect(create.params.get('name')).toBe('Team Sync')
+    expect(create.params.get('email')).toBe('caller@example.test')
+    expect(create.params.has('server')).toBe(true)
+    expect(create.params.has('start')).toBe(true)
+    expect(create.params.has('duration')).toBe(true)
+    expect(invite.params.get('uid')).toBe('room-123')
+    expect(invite.params.get('email')).toBe('a@example.test')
   })
 
-  it('returns an error status when jitsi-admin refuses to create the room', async () => {
-    stubOidcAndJitsiAdmin({ roomResponse: { ok: false, status: 500, body: 'boom' } })
-    const req = makeMockReq()
-    const res = makeMockRes()
-    await sendRequest(req, res, { roomName: 'Team Sync', participants: [] })
-    expect(res.writeHead).toHaveBeenCalledWith(500, expect.anything())
-  })
-
-  it('returns an error when jitsi-admin does not return a recognizable room id', async () => {
-    stubOidcAndJitsiAdmin({ roomResponse: { ok: true, body: { unexpected: 'shape' } } })
+  it('returns an error status when jitsi-admin fails with an HTTP error', async () => {
+    stubOidcAndJitsiAdmin({ roomResponse: { status: 500, body: '<html>boom</html>' } })
     const req = makeMockReq()
     const res = makeMockRes()
     await sendRequest(req, res, { roomName: 'Team Sync', participants: [] })
     expect(res.writeHead).toHaveBeenCalledWith(502, expect.anything())
+    const body = JSON.parse(res.end.mock.calls[0][0] as string)
+    // upstream HTML error pages are not passed through to the client
+    expect(body.error).not.toContain('<html>')
+  })
+
+  it('returns an error when jitsi-admin reports {"error": true} with HTTP 200', async () => {
+    stubOidcAndJitsiAdmin({
+      roomResponse: { status: 200, body: { error: true, text: 'No Server found' } }
+    })
+    const req = makeMockReq()
+    const res = makeMockRes()
+    await sendRequest(req, res, { roomName: 'Team Sync', participants: [] })
+    expect(res.writeHead).toHaveBeenCalledWith(502, expect.anything())
+    const body = JSON.parse(res.end.mock.calls[0][0] as string)
+    expect(body.error).toContain('No Server found')
+  })
+
+  it('returns an error when jitsi-admin does not return a room uid', async () => {
+    stubOidcAndJitsiAdmin({ roomResponse: { status: 200, body: { error: false } } })
+    const req = makeMockReq()
+    const res = makeMockRes()
+    await sendRequest(req, res, { roomName: 'Team Sync', participants: [] })
+    expect(res.writeHead).toHaveBeenCalledWith(502, expect.anything())
+  })
+
+  it('reports an invite as failed when jitsi-admin answers {"error": true} with HTTP 200', async () => {
+    stubOidcAndJitsiAdmin({
+      inviteResponse: (invitee) =>
+        invitee === 'b@example.test'
+          ? { error: true, text: 'No Server found' }
+          : { error: false, uid: 'room-123', user: invitee, text: 'ok' }
+    })
+    const req = makeMockReq()
+    const res = makeMockRes()
+    await sendRequest(req, res, {
+      roomName: 'Team Sync',
+      participants: [{ email: 'a@example.test' }, { email: 'b@example.test' }]
+    })
+    expect(res.writeHead).toHaveBeenCalledWith(200, expect.anything())
+    const body = JSON.parse(res.end.mock.calls[0][0] as string)
+    expect(body.invited).toBe(1)
+    expect(body.failed).toEqual([{ email: 'b@example.test', error: 'No Server found' }])
   })
 })

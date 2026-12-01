@@ -8,7 +8,10 @@ const PORT = parseInt(process.env.PORT ?? '3031', 10)
 const OCIS_URL = (process.env.OCIS_URL ?? '').replace(/\/$/, '')
 const JITSI_ADMIN_URL = (process.env.JITSI_ADMIN_URL ?? '').replace(/\/$/, '')
 const JITSI_ADMIN_API_KEY = process.env.JITSI_ADMIN_API_KEY ?? ''
-/** Identifies which jitsi-admin `Server` (registered Jitsi/LiveKit backend) new rooms are created on. */
+/**
+ * URL of the jitsi-admin `Server` (registered Jitsi/LiveKit backend) new rooms
+ * are created on, exactly as registered in jitsi-admin (its `url` field).
+ */
 const JITSI_ADMIN_SERVER = process.env.JITSI_ADMIN_SERVER ?? ''
 const ROOM_DURATION_MINUTES = parseInt(process.env.ROOM_DURATION_MINUTES ?? '60', 10)
 const MAX_PARTICIPANTS = parseInt(process.env.MAX_PARTICIPANTS ?? '50', 10)
@@ -183,13 +186,67 @@ export function sanitizeRoomRequest(
 // ---------------------------------------------------------------------------
 // jitsi-admin API calls
 //
-// Field names below (`name`/`email`/`server`/`start`/`duration` on room
-// creation, `room`/`email` on invites) are a best-effort reconstruction from
-// reading H2-invent/jitsi-admin's Symfony controllers (see
-// packages/web-app-jitsi-conference/docs/ARCHAEOLOGY.md §1.1) — not verified against a live instance. Confirm against your
-// jitsi-admin version's actual API contract before relying on this in
-// production; adjust here if it doesn't match.
+// Contract verified against a live h2invent/jitsi-admin-main instance
+// (APIRoomController / APIUserController):
+// - Parameters are read with Symfony's `$request->get()`, i.e. as query or
+//   form fields. A JSON body is ignored (every field arrives as null and the
+//   request 500s), so requests are sent form-encoded.
+// - `POST /api/v1/room` takes `name`, `email` (room owner), `server` (the
+//   registered Server's URL), `start`, `duration` and returns `uid`. The
+//   Server is looked up by URL + API key + owner email, so the owner must be
+//   a jitsi-admin user with access to that Server.
+// - `POST /api/v1/user` takes `uid` (the room's uid) and `email`.
+// - Application-level failures are returned as HTTP 200 with
+//   `{"error": true, "text": "..."}`, so the `error` flag must be checked in
+//   addition to the HTTP status.
 // ---------------------------------------------------------------------------
+
+type JitsiAdminResult =
+  | { ok: true; body: Record<string, unknown> }
+  | { ok: false; status: number; error: string }
+
+async function postJitsiAdminForm(
+  path: string,
+  params: Record<string, string>,
+  signal: AbortSignal
+): Promise<JitsiAdminResult> {
+  let res: Response
+  try {
+    res = await fetch(`${JITSI_ADMIN_URL}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+        Authorization: `Bearer ${JITSI_ADMIN_API_KEY}`
+      },
+      body: new URLSearchParams(params).toString(),
+      signal
+    })
+  } catch (err) {
+    return { ok: false, status: 502, error: err instanceof Error ? err.message : 'network error' }
+  }
+
+  // Upstream error pages are HTML; never pass them through to the client.
+  if (!res.ok) {
+    return { ok: false, status: 502, error: `jitsi-admin responded ${res.status}` }
+  }
+
+  let body: Record<string, unknown>
+  try {
+    const parsed: unknown = JSON.parse(await res.text())
+    if (!parsed || typeof parsed !== 'object') throw new Error('not an object')
+    body = parsed as Record<string, unknown>
+  } catch {
+    return { ok: false, status: 502, error: 'jitsi-admin returned an unexpected response' }
+  }
+
+  if (body.error !== false) {
+    const text = typeof body.text === 'string' && body.text ? body.text : 'unknown error'
+    return { ok: false, status: 502, error: text }
+  }
+
+  return { ok: true, body }
+}
 
 export type CreateRoomResult =
   | { ok: true; roomId: string }
@@ -200,48 +257,25 @@ export async function createJitsiAdminRoom(
   ownerEmail: string | undefined,
   signal: AbortSignal
 ): Promise<CreateRoomResult> {
-  let res: Response
-  try {
-    res = await fetch(`${JITSI_ADMIN_URL}/api/v1/room`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${JITSI_ADMIN_API_KEY}`
-      },
-      body: JSON.stringify({
-        name: roomName,
-        email: ownerEmail ?? '',
-        server: JITSI_ADMIN_SERVER,
-        start: new Date().toISOString(),
-        duration: ROOM_DURATION_MINUTES
-      }),
-      signal
-    })
-  } catch (err) {
-    return { ok: false, status: 502, error: err instanceof Error ? err.message : 'network error' }
-  }
+  const result = await postJitsiAdminForm(
+    '/api/v1/room',
+    {
+      name: roomName,
+      email: ownerEmail ?? '',
+      server: JITSI_ADMIN_SERVER,
+      start: new Date().toISOString(),
+      duration: String(ROOM_DURATION_MINUTES)
+    },
+    signal
+  )
+  if (!result.ok) return result
 
-  const bodyText = await res.text()
-  if (!res.ok) {
-    return { ok: false, status: res.status, error: bodyText || res.statusText }
-  }
-
-  let parsed: Record<string, unknown> = {}
-  try {
-    parsed = JSON.parse(bodyText) as Record<string, unknown>
-  } catch {
-    // fall through with an empty object; handled by the missing-roomId branch below
-  }
-
-  const roomId = [parsed.uid, parsed.id, parsed.room, parsed.roomId].find(
-    (v) => typeof v === 'string'
-  ) as string | undefined
-
-  if (!roomId) {
+  const roomId = result.body.uid
+  if (typeof roomId !== 'string' || !roomId) {
     return {
       ok: false,
       status: 502,
-      error: 'jitsi-admin did not return a recognizable room identifier'
+      error: 'jitsi-admin did not return a room uid'
     }
   }
 
@@ -253,21 +287,8 @@ export async function inviteJitsiAdminParticipant(
   email: string,
   signal: AbortSignal
 ): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const res = await fetch(`${JITSI_ADMIN_URL}/api/v1/user`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${JITSI_ADMIN_API_KEY}`
-      },
-      body: JSON.stringify({ room: roomId, email }),
-      signal
-    })
-    if (!res.ok) return { ok: false, error: `jitsi-admin responded ${res.status}` }
-    return { ok: true }
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'network error' }
-  }
+  const result = await postJitsiAdminForm('/api/v1/user', { uid: roomId, email }, signal)
+  return result.ok ? { ok: true } : { ok: false, error: result.error }
 }
 
 // ---------------------------------------------------------------------------
