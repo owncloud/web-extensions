@@ -559,7 +559,7 @@ function getPhotoUrl(photo: PhotoWithDate, preview = false): string | null {
   const filePath = (photo as any).filePath || (photo as any).path || photo.name || ''
   if (!filePath) return null
 
-  let spaceId = (photo as any).parentReference?.driveId || ''
+  let spaceId = photo.spaceId || (photo as any).parentReference?.driveId || ''
   if (!spaceId && photo.id) {
     const idParts = photo.id.split('!')
     if (idParts.length > 0) {

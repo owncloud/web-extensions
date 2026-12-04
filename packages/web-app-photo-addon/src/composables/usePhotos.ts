@@ -418,6 +418,30 @@ export function usePhotos() {
   }
 
   /**
+   * Split a WebDAV search hit's href into its space id and the path inside that space.
+   *
+   * The server does not scope a REPORT to the space it was sent to, so hits from
+   * project spaces and shares come back too. Each hit must therefore carry its own
+   * space, taken from its href, rather than the space the search was sent to.
+   *
+   * @param href - decoded href, e.g. "/dav/spaces/{spaceId}/Photos/IMG_001.jpg",
+   *               possibly prefixed by a server URL or path
+   * @returns the space id and the path (with a leading "/"), or null if the href
+   *          is not a spaces URL
+   */
+  function splitSpaceHref(href: string): { spaceId: string; path: string } | null {
+    const marker = '/dav/spaces/'
+    const start = href.indexOf(marker)
+    if (start === -1) return null
+    const rest = href.substring(start + marker.length)
+    const slash = rest.indexOf('/')
+    const spaceId = slash === -1 ? rest : rest.substring(0, slash)
+    if (!spaceId) return null
+    const path = slash === -1 ? '/' : rest.substring(slash)
+    return { spaceId, path }
+  }
+
+  /**
    * Format date for display
    */
   function formatDate(date: Date): string {
@@ -441,6 +465,7 @@ export function usePhotos() {
     calculateDistance,
     formatSize,
     formatDate,
+    splitSpaceHref,
     IMAGE_EXTENSIONS: Array.from(IMAGE_EXTENSIONS)
   }
 }
