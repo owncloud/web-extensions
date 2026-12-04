@@ -429,3 +429,38 @@ describe('usePhotos', () => {
     })
   })
 })
+
+describe('splitSpaceHref', () => {
+  const { splitSpaceHref } = usePhotos()
+
+  it('splits a personal-space href into space id and path', () => {
+    expect(splitSpaceHref('/dav/spaces/storage$personal!personal/Photos/IMG_001.jpg')).toEqual({
+      spaceId: 'storage$personal!personal',
+      path: '/Photos/IMG_001.jpg'
+    })
+  })
+
+  it('takes the space from the href, not the space the search was sent to', () => {
+    // A hit from a project space returned by a search sent to the personal space
+    expect(splitSpaceHref('/dav/spaces/storage$project!project/Team/2024/IMG_002.jpg')).toEqual({
+      spaceId: 'storage$project!project',
+      path: '/Team/2024/IMG_002.jpg'
+    })
+  })
+
+  it('handles an href with a server prefix', () => {
+    expect(splitSpaceHref('https://cloud.example.com/dav/spaces/abc/a b/c.jpg')).toEqual({
+      spaceId: 'abc',
+      path: '/a b/c.jpg'
+    })
+  })
+
+  it('returns the space root for an href without a path', () => {
+    expect(splitSpaceHref('/dav/spaces/abc')).toEqual({ spaceId: 'abc', path: '/' })
+  })
+
+  it('returns null for an href that is not a spaces URL', () => {
+    expect(splitSpaceHref('/remote.php/dav/files/admin/IMG_001.jpg')).toBeNull()
+    expect(splitSpaceHref('/dav/spaces/')).toBeNull()
+  })
+})
