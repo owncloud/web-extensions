@@ -20,3 +20,9 @@ path = "packages/**/dist/**"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "ownCloud GmbH"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "support/filesForUpload/MR_small*.dcm"
+precedence = "override"
+SPDX-FileCopyrightText = "Darcy Mason and pydicom contributors"
+SPDX-License-Identifier = "MIT"

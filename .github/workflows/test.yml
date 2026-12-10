@@ -98,6 +98,7 @@ jobs:
           - web-app-external-sites
           - web-app-importer
           - web-app-json-viewer
+          - web-app-dicom-viewer
           - web-app-photo-addon
           - web-app-progress-bars
           - web-app-unzip
