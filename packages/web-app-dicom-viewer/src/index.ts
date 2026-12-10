@@ -17,6 +17,7 @@ export default defineWebApplication({
       extensions: [
         {
           extension: 'dcm',
+          mimeType: 'application/dicom',
           routeName: appId,
           label: $gettext('Preview'),
           canBeDefault: true
