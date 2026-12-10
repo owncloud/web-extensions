@@ -7,6 +7,7 @@ export class DicomViewerPage {
   readonly showMetadataBtn: Locator
   readonly sidebar: Locator
   readonly sidebarPatientName: Locator
+  readonly sidebarImageSize: Locator
   readonly closeSidebarBtn: Locator
 
   constructor(page: Page) {
@@ -18,6 +19,12 @@ export class DicomViewerPage {
     this.sidebarPatientName = this.page
       .locator('#dicom-metadata-sidebar-content table tr')
       .filter({ has: this.page.locator('th', { hasText: 'Patient Name' }) })
+      .locator('td')
+      .first()
+    // only filled in after cornerstone has decoded the image, so it proves the pixel data was rendered
+    this.sidebarImageSize = this.page
+      .locator('#dicom-metadata-sidebar-content table tr')
+      .filter({ has: this.page.locator('th', { hasText: 'Rows X Columns' }) })
       .locator('td')
       .first()
     this.closeSidebarBtn = this.page.locator('#dicom-metadata-sidebar-header button.header__close')
