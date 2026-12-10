@@ -199,6 +199,9 @@ jobs:
         run: pnpm exec playwright install --with-deps
 
       - name: Run E2E tests
+        # oCIS detects .dcm files as application/octet-stream until owncloud/reva
+        # maps them to application/dicom, so the viewer refuses to open them
+        if: matrix.app != 'web-app-dicom-viewer'
         env:
           BASE_URL_OCIS: ${{ env.OCIS_URL }}
           OCIS_PASSWORD: admin
