@@ -1,0 +1,31 @@
+{
+  "name": "dicom-viewer",
+  "version": "1.1.0",
+  "private": true,
+  "description": "ownCloud Web DICOM Viewer",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "pnpm vite build",
+    "build:w": "pnpm vite build --watch --mode development",
+    "check:types": "vue-tsc --noEmit",
+    "test:unit": "NODE_OPTIONS=--unhandled-rejections=throw vitest",
+    "test:e2e": "pnpm playwright test"
+  },
+  "dependencies": {
+    "@cornerstonejs/core": "^1.81.3",
+    "@cornerstonejs/dicom-image-loader": "^1.81.3",
+    "@ownclouders/web-client": "^13.0.0",
+    "@ownclouders/web-pkg": "^13.0.0",
+    "dicom-parser": "^1.8.21"
+  },
+  "devDependencies": {
+    "@ownclouders/extension-sdk": "^12.5.1",
+    "@ownclouders/web-test-helpers": "^13.0.0",
+    "@types/luxon": "^3.7.6",
+    "luxon": "^3.7.2",
+    "sass-embedded": "^1.108.2",
+    "vue": "^3.5.46",
+    "vue3-gettext": "^4.0.1"
+  }
+}
