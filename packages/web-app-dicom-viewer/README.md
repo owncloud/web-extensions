@@ -4,7 +4,7 @@ This application previews DICOM files (`.dcm`), medical images and their metadat
 
 ## Features
 
-- Zoom, rotate, flip and invert the image, with a reset button and fullscreen mode.
+- Zoom, rotate, flip and invert the image, and reset it to the original view.
 - Key metadata (patient name and birth date, institution, instance creation time) is shown over the image.
 - The full metadata opens in a sidebar on request.
 - The layout adapts to the screen size.
