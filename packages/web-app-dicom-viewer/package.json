@@ -13,8 +13,8 @@
     "test:e2e": "pnpm playwright test"
   },
   "dependencies": {
-    "@cornerstonejs/core": "^1.81.3",
-    "@cornerstonejs/dicom-image-loader": "^1.81.3",
+    "@cornerstonejs/core": "^5.29.0",
+    "@cornerstonejs/dicom-image-loader": "^5.29.0",
     "@ownclouders/web-client": "^13.0.0",
     "@ownclouders/web-pkg": "^13.0.0",
     "dicom-parser": "^1.8.21"

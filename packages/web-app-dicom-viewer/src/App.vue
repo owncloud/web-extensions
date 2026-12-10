@@ -78,7 +78,6 @@
 
 <script lang="ts">
 // import cornerstone packages
-import dicomParser from 'dicom-parser'
 import { dicomTags, additionalDicomTags } from './helper/dicomTags'
 import * as cornerstone from '@cornerstonejs/core'
 import * as cornerstoneDICOMImageLoader from '@cornerstonejs/dicom-image-loader'
@@ -105,49 +104,10 @@ import { upperFirst } from './helper/upperFirst'
 
 const { ViewportType } = Enums
 
-// specify external dependencies
-cornerstoneDICOMImageLoader.external.cornerstone = cornerstone
-cornerstoneDICOMImageLoader.external.dicomParser = dicomParser
-
-// configure cornerstone dicom image loader
-const { preferSizeOverAccuracy, useNorm16Texture } = cornerstone.getConfiguration().rendering
-cornerstoneDICOMImageLoader.configure({
-  useWebWorkers: true,
-  decodeConfig: {
-    convertFloatPixelDataToInt: false,
-    use16BitDataType: preferSizeOverAccuracy || useNorm16Texture
-  }
-})
-
-// configure web worker framework
-let maxWebWorkers = 1
-
-if (navigator.hardwareConcurrency) {
-  maxWebWorkers = Math.min(navigator.hardwareConcurrency, 7)
-}
-
-const config = {
-  maxWebWorkers,
-  startWebWorkersOnDemand: true,
-  taskConfiguration: {
-    decodeTask: {
-      initializeCodecsOnStartup: true,
-      strict: false
-    }
-  }
-}
-
-try {
-  cornerstoneDICOMImageLoader.webWorkerManager.initialize(config)
-} catch (e) {
-  console.error('Error initializing cornerstone web worker manager', e)
-}
-
-// register image loader
-// "loadImage" is used for stack, "createAndCacheVolume" for volumes (not used at this point),
-// see also https://www.cornerstonejs.org/docs/tutorials/basic-volume
-cornerstone.registerImageLoader('http', cornerstoneDICOMImageLoader.loadImage)
-cornerstone.registerImageLoader('https', cornerstoneDICOMImageLoader.loadImage)
+// number of web workers used to decode images
+const maxWebWorkers = navigator.hardwareConcurrency
+  ? Math.min(navigator.hardwareConcurrency, 7)
+  : 1
 
 export default defineComponent({
   //name: 'DicomViewer',
@@ -207,6 +167,11 @@ export default defineComponent({
   // vue js lifecylce functions
 
   async mounted() {
+    // initialize cornerstone core and the DICOM image loader (registers the wadouri loader and decode workers)
+    if (!cornerstone.isCornerstoneInitialized()) {
+      await this.initCornerstoneCore()
+    }
+
     if (this.url) {
       this.dicomUrl = await this.addWadouriPrefix(this.url)
       // get vip metadata
@@ -215,11 +180,6 @@ export default defineComponent({
       // prefetch all other metadata (in separate function for performance reasons)
       await this.fetchMetadataInformation(this.dicomUrl)
     }
-    // check if cornerstone core is initialized
-    if (!cornerstone.isCornerstoneInitialized()) {
-      await this.initCornerstoneCore()
-    }
-
     // set reference to HTML element for viewport
     this.element = document.getElementById('dicom-canvas') as HTMLDivElement
 
@@ -285,6 +245,8 @@ export default defineComponent({
     async initCornerstoneCore() {
       try {
         await cornerstone.init()
+        // the viewer reads DICOM data sets and the wadouri metadata modules directly, so keep the legacy provider
+        cornerstoneDICOMImageLoader.init({ maxWebWorkers, useLegacyMetadataProvider: true })
       } catch (e) {
         console.error('Error initalizing cornerstone core', e)
       }
@@ -625,7 +587,7 @@ export default defineComponent({
     },
     setRotation(newRotation) {
       this.currentImageRotation = newRotation
-      this.viewport.setProperties({ rotation: this.currentImageRotation })
+      this.viewport.setViewPresentation({ rotation: this.currentImageRotation })
       this.viewport.render()
     },
     setHorizontalFlip() {

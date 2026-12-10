@@ -63,16 +63,7 @@ vi.mock('@cornerstonejs/dicom-image-loader', () => ({
       promise: Promise.resolve({})
     })
   },
-  external: vi.fn(),
-  configure: vi.fn(),
-  loadImage: vi.fn(),
-  webWorkerManager: {
-    initialize: vi.fn().mockImplementation(() => {})
-  }
-}))
-
-vi.mock('dicom-parser', () => ({
-  default: {}
+  init: vi.fn()
 }))
 
 describe('App component', () => {
@@ -117,6 +108,17 @@ describe('App component', () => {
 
   describe('Methods', () => {
     const wrapper = getWrapper()
+    describe('method: setRotation', () => {
+      it('rotates the image through the view presentation', () => {
+        const viewport = { setViewPresentation: vi.fn(), setProperties: vi.fn(), render: vi.fn() }
+        wrapper.vm.viewport = viewport
+
+        wrapper.vm.setRotation(90)
+
+        expect(viewport.setViewPresentation).toHaveBeenCalledWith({ rotation: 90 })
+        expect(viewport.render).toHaveBeenCalled()
+      })
+    })
     describe('method: wadouri', () => {
       beforeAll(() => {
         spyAddWadouriPrefix.mockRestore()

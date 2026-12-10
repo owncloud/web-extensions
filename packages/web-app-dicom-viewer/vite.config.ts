@@ -12,6 +12,12 @@ export default defineConfig({
       }
     }
   },
+  // resolve emitted worker and wasm URLs relative to the app bundle, which is served from the app's own folder
+  base: './',
+  // cornerstone's DICOM image loader decodes in module web workers
+  worker: {
+    format: 'es'
+  },
   test: {
     exclude: ['**/e2e/**']
   }
