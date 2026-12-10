@@ -18,6 +18,7 @@ Web Extensions are available on [Docker Hub](https://hub.docker.com/r/owncloud/w
 - [web-app-ai-doc-summary](packages/web-app-ai-doc-summary/) -- AI-generated document summaries
 - [web-app-cast](packages/web-app-cast/) -- Cast files to external devices
 - [web-app-chat-with-file](packages/web-app-chat-with-file/) -- AI chat about file content
+- [web-app-dicom-viewer](packages/web-app-dicom-viewer/) -- DICOM medical image viewer
 - [web-app-draw-io](packages/web-app-draw-io/) -- Draw.io diagram integration
 - [web-app-external-sites](packages/web-app-external-sites/) -- Embed external websites
 - [web-app-file-comments](packages/web-app-file-comments/) -- Markdown comments attached to files and folders

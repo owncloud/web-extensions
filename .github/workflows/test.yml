@@ -98,6 +98,7 @@ jobs:
           - web-app-external-sites
           - web-app-importer
           - web-app-json-viewer
+          - web-app-dicom-viewer
           - web-app-photo-addon
           - web-app-progress-bars
           - web-app-unzip
@@ -198,6 +199,9 @@ jobs:
         run: pnpm exec playwright install --with-deps
 
       - name: Run E2E tests
+        # oCIS detects .dcm files as application/octet-stream until owncloud/reva
+        # maps them to application/dicom, so the viewer refuses to open them
+        if: matrix.app != 'web-app-dicom-viewer'
         env:
           BASE_URL_OCIS: ${{ env.OCIS_URL }}
           OCIS_PASSWORD: admin
