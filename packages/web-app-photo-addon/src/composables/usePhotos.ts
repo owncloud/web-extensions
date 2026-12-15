@@ -425,20 +425,51 @@ export function usePhotos() {
    * space, taken from its href, rather than the space the search was sent to.
    *
    * @param href - decoded href, e.g. "/dav/spaces/{spaceId}/Photos/IMG_001.jpg",
-   *               possibly prefixed by a server URL or path
+   *               optionally prefixed by the server origin and/or "/remote.php".
+   *               The marker must start the path: "/dav/spaces/" later in a path
+   *               (e.g. a folder named "dav" under /dav/files/) does not count.
    * @returns the space id and the path (with a leading "/"), or null if the href
    *          is not a spaces URL
    */
   function splitSpaceHref(href: string): { spaceId: string; path: string } | null {
-    const marker = '/dav/spaces/'
-    const start = href.indexOf(marker)
-    if (start === -1) return null
-    const rest = href.substring(start + marker.length)
+    const match = /^(?:https?:\/\/[^/]+)?(?:\/remote\.php)?\/dav\/spaces\/(.*)$/.exec(href)
+    if (!match) return null
+    const rest = match[1]
     const slash = rest.indexOf('/')
     const spaceId = slash === -1 ? rest : rest.substring(0, slash)
     if (!spaceId) return null
     const path = slash === -1 ? '/' : rest.substring(slash)
     return { spaceId, path }
+  }
+
+  /**
+   * Where a search hit lives: decode its raw href (as it appears in the
+   * multistatus, percent-encoded) and split it into space id and path.
+   * Hits whose href is not a spaces URL fall back to the searched space.
+   *
+   * @param rawHref - the <d:href> text, e.g. "/dav/spaces/a%24b%21c/Photos/x.jpg"
+   * @param fallbackSpaceId - the space the search was sent to
+   */
+  function photoLocationFromHref(
+    rawHref: string,
+    fallbackSpaceId: string
+  ): { href: string; spaceId: string; filePath: string } {
+    const href = decodeURIComponent(rawHref)
+    const split = splitSpaceHref(href)
+    return split
+      ? { href, spaceId: split.spaceId, filePath: split.path }
+      : { href, spaceId: fallbackSpaceId, filePath: href }
+  }
+
+  /**
+   * Whether the user may delete this photo, from its oc:permissions string
+   * ("D" = delete). Unknown permissions (older servers, other sources) allow
+   * the action and leave the decision to the server.
+   */
+  function canDeletePhoto(photo: { permissions?: string } | null | undefined): boolean {
+    const permissions = photo?.permissions
+    if (permissions === undefined || permissions === null) return true
+    return permissions.includes('D')
   }
 
   /**
@@ -466,6 +497,8 @@ export function usePhotos() {
     formatSize,
     formatDate,
     splitSpaceHref,
+    photoLocationFromHref,
+    canDeletePhoto,
     IMAGE_EXTENSIONS: Array.from(IMAGE_EXTENSIONS)
   }
 }

@@ -26,8 +26,8 @@
         <span class="oc-icon oc-icon-m oc-icon-passive" aria-hidden="true"><svg fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M17 7H13V5H17C19.7614 5 22 7.23858 22 10C22 12.7614 19.7614 15 17 15H13V13H17C18.6569 13 20 11.6569 20 10C20 8.34315 18.6569 7 17 7ZM7 17H11V19H7C4.23858 19 2 16.7614 2 14C2 11.2386 4.23858 9 7 9H11V11H7C5.34315 11 4 12.3431 4 14C4 15.6569 5.34315 17 7 17ZM8 13H16V11H8V13Z" /></svg></span>
         <span>{{ $gettext('Copy Link') }}</span>
       </button>
-      <div class="lbmenu-divider" role="separator"></div>
-      <button class="oc-button-reset lbmenu-item lbmenu-item-danger" role="menuitem" @click="handleMenuAction('delete')">
+      <div v-if="canDeletePhoto(photo as any)" class="lbmenu-divider" role="separator"></div>
+      <button v-if="canDeletePhoto(photo as any)" class="oc-button-reset lbmenu-item lbmenu-item-danger" role="menuitem" @click="handleMenuAction('delete')">
         <span class="oc-icon oc-icon-m oc-icon-passive" aria-hidden="true"><svg fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M17 6H22V8H20V21C20 21.5523 19.5523 22 19 22H5C4.44772 22 4 21.5523 4 21V8H2V6H7V3C7 2.44772 7.44772 2 8 2H16C16.5523 2 17 2.44772 17 3V6ZM18 8H6V20H18V8ZM9 11H11V17H9V11ZM13 11H15V17H13V11ZM9 4V6H15V4H9Z" /></svg></span>
         <span>{{ $gettext('Delete') }}</span>
       </button>
@@ -254,7 +254,7 @@ import { useTranslations } from '../composables/useTranslations'
 import type { GraphPhoto, PhotoWithDate } from '../types'
 
 // Initialize composable for shared utility functions
-const { formatSize } = usePhotos()
+const { formatSize, canDeletePhoto } = usePhotos()
 
 // Initialize translations
 const { $gettext, getUserLocale, getOrientationLabel } = useTranslations()
@@ -559,13 +559,7 @@ function getPhotoUrl(photo: PhotoWithDate, preview = false): string | null {
   const filePath = (photo as any).filePath || (photo as any).path || photo.name || ''
   if (!filePath) return null
 
-  let spaceId = photo.spaceId || (photo as any).parentReference?.driveId || ''
-  if (!spaceId && photo.id) {
-    const idParts = photo.id.split('!')
-    if (idParts.length > 0) {
-      spaceId = idParts[0]
-    }
-  }
+  const spaceId = photo.spaceId || (photo as any).parentReference?.driveId || ''
   if (!spaceId) return null
 
   const encodedPath = filePath.split('/').map((segment: string) => encodeURIComponent(segment)).join('/')

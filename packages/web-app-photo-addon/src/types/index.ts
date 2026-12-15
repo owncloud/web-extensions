@@ -113,6 +113,7 @@ export interface PhotoWithDate extends Resource {
   dateSource?: string     // "photo.takenDateTime" | "mdate" | etc. (debug)
   graphPhoto?: GraphPhoto & { location?: GeoCoordinates }
   tags?: string[]         // Tags from oc:tags (comma-separated in WebDAV)
+  permissions?: string    // oc:permissions, e.g. "RDNVW" ("D" = may delete); undefined if not returned
 }
 
 /**

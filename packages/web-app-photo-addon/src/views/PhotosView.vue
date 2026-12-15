@@ -228,6 +228,7 @@
     <PhotoContextMenu
       :visible="contextMenuVisible"
       :photo="contextMenuPhoto"
+      :can-delete="canDeletePhoto(contextMenuPhoto)"
       :position="contextMenuPosition"
       @close="closeContextMenu"
       @action="handleContextAction"
@@ -267,7 +268,8 @@ const {
   getISOWeek,
   calculateDistance,
   formatDate: formatDateYMD,
-  splitSpaceHref
+  photoLocationFromHref,
+  canDeletePhoto
 } = usePhotos()
 
 // Initialize translations
@@ -1229,7 +1231,11 @@ function parseSearchResponse(xmlText: string, spaceId: string): PhotoWithDate[] 
       const hrefEl = response.getElementsByTagNameNS('DAV:', 'href')[0]
       if (!hrefEl?.textContent) continue
 
-      const href = decodeURIComponent(hrefEl.textContent)
+      // Take the space and the path from the href itself. The search is sent to
+      // one space, but the server returns hits from every space the user can see
+      // (project spaces, shares), so the requested space is only a fallback.
+      const location = photoLocationFromHref(hrefEl.textContent, spaceId)
+      const href = location.href
 
       // Extract filename from path
       const pathParts = href.split('/')
@@ -1278,6 +1284,7 @@ function parseSearchResponse(xmlText: string, spaceId: string): PhotoWithDate[] 
       const longitudeEl = prop.getElementsByTagNameNS(ocNs, 'photo-location-longitude')[0]
       const altitudeEl = prop.getElementsByTagNameNS(ocNs, 'photo-location-altitude')[0]
       const tagsEl = prop.getElementsByTagNameNS(ocNs, 'tags')[0]
+      const permissionsEl = prop.getElementsByTagNameNS(ocNs, 'permissions')[0]
 
       // Build GraphPhoto object
       const graphPhoto: GraphPhoto & { location?: GeoCoordinates } = {}
@@ -1336,13 +1343,8 @@ function parseSearchResponse(xmlText: string, spaceId: string): PhotoWithDate[] 
         continue // Skip if no date available
       }
 
-      // Take the space and the path from the href itself. The search is sent to
-      // one space, but the server returns hits from every space the user can see
-      // (project spaces, shares), so the requested space is only a fallback.
-      // href format: /dav/spaces/{spaceId}/path/to/file.jpg
-      const split = splitSpaceHref(href)
-      const photoSpaceId = split?.spaceId || spaceId
-      const filePath = split ? split.path : href
+      const photoSpaceId = location.spaceId
+      const filePath = location.filePath
 
       // Parse tags (comma-separated string from oCIS)
       const tags = tagsEl?.textContent
@@ -1364,7 +1366,9 @@ function parseSearchResponse(xmlText: string, spaceId: string): PhotoWithDate[] 
         timestamp,
         dateSource,
         graphPhoto,
-        tags: tags.length > 0 ? tags : undefined
+        tags: tags.length > 0 ? tags : undefined,
+        // Absent on servers that do not return it: then delete stays offered and the server decides.
+        permissions: permissionsEl ? permissionsEl.textContent || '' : undefined
       } as PhotoWithDate
 
       photos.push(photoResource)
@@ -1430,6 +1434,7 @@ async function fetchPhotosViaSearch(driveId: string, dateRange: { start: string,
     <d:getcontentlength/>
     <d:getlastmodified/>
     <oc:fileid/>
+    <oc:permissions/>
     <oc:photo-taken-date-time/>
     <oc:photo-camera-make/>
     <oc:photo-camera-model/>
@@ -1505,6 +1510,7 @@ async function fetchAllImagesViaSearch(driveId: string): Promise<PhotoWithDate[]
     <d:getcontentlength/>
     <d:getlastmodified/>
     <oc:fileid/>
+    <oc:permissions/>
     <oc:photo-taken-date-time/>
     <oc:photo-camera-make/>
     <oc:photo-camera-model/>
@@ -1581,6 +1587,7 @@ async function fetchPhotosWithGPS(driveId: string): Promise<PhotoWithDate[]> {
     <d:getcontentlength/>
     <d:getlastmodified/>
     <oc:fileid/>
+    <oc:permissions/>
     <oc:photo-taken-date-time/>
     <oc:photo-camera-make/>
     <oc:photo-camera-model/>
@@ -2316,8 +2323,32 @@ async function copyPhotoLink(photo: PhotoWithDate) {
   }
 }
 
+/**
+ * The confirmation text for deleting a photo. A photo outside the user's personal
+ * space (a project space or a share) names the space it belongs to, so nobody
+ * deletes a shared file thinking it is their own.
+ */
+function deleteConfirmText(photo: PhotoWithDate): string {
+  const name = photo.name || ''
+  const spaceId = photo.spaceId || personalSpace?.id || ''
+  if (!spaceId || spaceId === personalSpace?.id) {
+    return $gettext('Are you sure you want to delete "%{name}"?\n\nThe file will be moved to the recycle bin.')
+      .replace('%{name}', name)
+  }
+  const space = spacesStore.spaces.find((s: SpaceResource) => s.id === spaceId)
+  if (space?.name) {
+    return $gettext('Delete "%{name}" from "%{space}"?\n\nThis photo is not in your personal space: it belongs to "%{space}", and everyone with access to it will lose it. It will be moved to the recycle bin of "%{space}".')
+      .replace('%{name}', name)
+      .split('%{space}').join(space.name)
+  }
+  return $gettext('Delete "%{name}"?\n\nThis photo is not in your personal space: it belongs to a space or share of someone else, and everyone with access to it will lose it. It will be moved to that space\'s recycle bin.')
+    .replace('%{name}', name)
+}
+
 async function confirmAndDelete(photo: PhotoWithDate) {
-  const confirmed = confirm(`Are you sure you want to delete "${photo.name}"?\n\nThe file will be moved to the recycle bin.`)
+  // The menus hide Delete without the permission; this guards any other path.
+  if (!canDeletePhoto(photo)) return
+  const confirmed = confirm(deleteConfirmText(photo))
   if (!confirmed) return
 
   try {

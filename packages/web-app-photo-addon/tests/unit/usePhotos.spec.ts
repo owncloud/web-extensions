@@ -464,3 +464,82 @@ describe('splitSpaceHref', () => {
     expect(splitSpaceHref('/dav/spaces/')).toBeNull()
   })
 })
+
+describe('splitSpaceHref anchoring', () => {
+  const { splitSpaceHref } = usePhotos()
+
+  it('accepts the marker at the start, after an origin, or after /remote.php', () => {
+    expect(splitSpaceHref('/remote.php/dav/spaces/abc/x.jpg')).toEqual({ spaceId: 'abc', path: '/x.jpg' })
+    expect(splitSpaceHref('http://localhost:9200/dav/spaces/abc/x.jpg')).toEqual({ spaceId: 'abc', path: '/x.jpg' })
+  })
+
+  it('does not treat a later "/dav/spaces/" inside a path as a spaces href', () => {
+    expect(splitSpaceHref('/remote.php/dav/files/admin/dav/spaces/x.jpg')).toBeNull()
+    expect(splitSpaceHref('/dav/files/admin/dav/spaces/abc/x.jpg')).toBeNull()
+  })
+})
+
+describe('photoLocationFromHref (search response round trip)', () => {
+  const { photoLocationFromHref } = usePhotos()
+  const personal = 'storage-users-1$personal-id'
+  // A trimmed oCIS search multistatus: one personal hit ("$" sent as %24) and one hit
+  // from a received share. The share hit has the shape oCIS 8.2 returns (checked live):
+  // /dav/spaces/{sharesProviderId}%21{storageId}:{spaceId}:{shareId}/{path in the share}
+  const multistatus = `<?xml version="1.0" encoding="UTF-8"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <d:response>
+    <d:href>/dav/spaces/storage-users-1%24personal-id/Photos/2024/IMG%20001.jpg</d:href>
+    <d:propstat><d:prop><oc:fileid>f1</oc:fileid><oc:permissions>RDNVWZ</oc:permissions></d:prop></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/dav/spaces/a0ca6a90-a365-4782-871e-d44447bbc668%21storage-1:space-1:share-1/Holiday/beach%20%231.jpg</d:href>
+    <d:propstat><d:prop><oc:fileid>f2</oc:fileid><oc:permissions>S</oc:permissions></d:prop></d:propstat>
+  </d:response>
+</d:multistatus>`
+
+  // The test DOM lacks getElementsByTagNameNS, so match on localName and namespace.
+  const hrefs = Array.from(new DOMParser().parseFromString(multistatus, 'application/xml').getElementsByTagName('*'))
+    .filter((el) => el.localName === 'href' && el.namespaceURI === 'DAV:')
+    .map((el) => el.textContent || '')
+
+  it('finds both hrefs in the multistatus', () => {
+    expect(hrefs).toHaveLength(2)
+  })
+
+  it('decodes and splits a personal hit', () => {
+    expect(photoLocationFromHref(hrefs[0], 'ignored')).toEqual({
+      href: '/dav/spaces/storage-users-1$personal-id/Photos/2024/IMG 001.jpg',
+      spaceId: personal,
+      filePath: '/Photos/2024/IMG 001.jpg'
+    })
+  })
+
+  it('keeps the share hit in its own space, with "!" decoded', () => {
+    const loc = photoLocationFromHref(hrefs[1], personal)
+    expect(loc.spaceId).toBe('a0ca6a90-a365-4782-871e-d44447bbc668!storage-1:space-1:share-1')
+    expect(loc.filePath).toBe('/Holiday/beach #1.jpg')
+  })
+
+  it('falls back to the searched space for an href that is not a spaces URL', () => {
+    expect(photoLocationFromHref('/remote.php/dav/files/admin/x.jpg', personal)).toEqual({
+      href: '/remote.php/dav/files/admin/x.jpg',
+      spaceId: personal,
+      filePath: '/remote.php/dav/files/admin/x.jpg'
+    })
+  })
+})
+
+describe('canDeletePhoto', () => {
+  const { canDeletePhoto } = usePhotos()
+
+  it('allows delete only when oc:permissions carries "D"', () => {
+    expect(canDeletePhoto({ permissions: 'RDNVWZ' })).toBe(true)
+    expect(canDeletePhoto({ permissions: 'SR' })).toBe(false)
+    expect(canDeletePhoto({ permissions: '' })).toBe(false)
+  })
+
+  it('leaves the decision to the server when permissions are unknown', () => {
+    expect(canDeletePhoto({})).toBe(true)
+    expect(canDeletePhoto(null)).toBe(true)
+  })
+})
