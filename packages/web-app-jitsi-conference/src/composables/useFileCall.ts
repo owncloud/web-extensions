@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import { useClientService } from '@ownclouders/web-pkg'
+import { useClientService, useSharesStore } from '@ownclouders/web-pkg'
 import { ShareTypes, type Resource } from '@ownclouders/web-client'
 import {
   useJitsiCall,
@@ -22,6 +22,7 @@ export function useFileCall(
   resource: Ref<Resource | null | undefined>
 ): UseJitsiCallResult {
   const clientService = useClientService()
+  const sharesStore = useSharesStore()
 
   async function resolveParticipants(): Promise<ResolvedParticipants> {
     const currentResource = resource.value
@@ -29,9 +30,12 @@ export function useFileCall(
       return { participants: [], totalCandidates: 0 }
     }
 
+    // listPermissions resolves each share's role through this map and throws when it is
+    // missing; only the recipient id is used here, so an empty map is a safe fallback.
     const { shares } = await clientService.graphAuthenticated.permissions.listPermissions(
       currentResource.storageId,
-      currentResource.id
+      currentResource.id,
+      sharesStore.graphRoles ?? {}
     )
 
     const userIds = shares

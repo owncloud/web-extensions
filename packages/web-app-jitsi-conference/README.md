@@ -83,6 +83,11 @@ authenticates with a static, per-server API key rather than a forwarded end-user
 separate `jitsi-admin-proxy` sidecar, which is the only part of this feature that holds that key.
 Without `jitsiAdminProxy.endpoint` configured, the panel doesn't appear at all.
 
+oCIS only shows other users' email addresses to regular users when `mail` is listed in
+`OCIS_USER_SEARCH_DISPLAYED_ATTRIBUTES` (for example `OCIS_USER_SEARCH_DISPLAYED_ATTRIBUTES=mail`).
+Without it the `/users/{id}` lookups return no address, so every member or recipient is skipped
+and the panel reports that none of them could be invited. This applies to both calling flows.
+
 ## Calling all recipients of a file or folder
 
 Opening the details sidebar for a regular file or folder (anything that isn't a Space) shows the
