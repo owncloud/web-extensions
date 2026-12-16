@@ -7,12 +7,17 @@ vi.mock('vue3-gettext', () => ({
 
 vi.mock('@ownclouders/web-pkg', () => ({
   useAuthStore: vi.fn(),
-  useClientService: vi.fn()
+  useClientService: vi.fn(),
+  useSharesStore: vi.fn()
 }))
 
 import { useFileCall } from '../../src/composables/useFileCall'
-import { useAuthStore, useClientService } from '@ownclouders/web-pkg'
+import { useAuthStore, useClientService, useSharesStore } from '@ownclouders/web-pkg'
 import { ShareTypes } from '@ownclouders/web-client'
+
+// web-client's listPermissions looks up each share's role in this map and throws a
+// TypeError when it is missing, so the composable has to pass it through.
+const GRAPH_ROLES = { 'role-viewer': { id: 'role-viewer' } }
 
 const PROXY_CONFIG = { endpoint: 'http://localhost:3000/jitsi-admin-proxy/rooms' }
 
@@ -38,6 +43,7 @@ beforeEach(() => {
   vi.restoreAllMocks()
   setupClientServiceMock()
   vi.mocked(useAuthStore).mockReturnValue({ accessToken: 'bearer-token' } as any)
+  vi.mocked(useSharesStore).mockReturnValue({ graphRoles: GRAPH_ROLES } as any)
   vi.stubGlobal('fetch', vi.fn())
 })
 
@@ -81,7 +87,7 @@ describe('useFileCall', () => {
       const { triggerCall, callResult } = useFileCall(PROXY_CONFIG, ref(makeResource()))
       await triggerCall()
 
-      expect(listPermissionsMock).toHaveBeenCalledWith('drive-1', 'item-1')
+      expect(listPermissionsMock).toHaveBeenCalledWith('drive-1', 'item-1', GRAPH_ROLES)
       expect(getUserMock).toHaveBeenCalledTimes(2)
       expect(getUserMock).not.toHaveBeenCalledWith('group-1', expect.anything())
       expect(getUserMock).not.toHaveBeenCalledWith('remote-user-1', expect.anything())
