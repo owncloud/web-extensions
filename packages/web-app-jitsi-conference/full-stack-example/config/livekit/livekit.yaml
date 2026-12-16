@@ -3,7 +3,7 @@
 port: 7880
 
 redis:
-  address: redis-livekit:6379
+  address: redis:6379
 
 rtc:
   # UDP mux: all WebRTC media multiplexes through this small, fixed set of ports
@@ -16,8 +16,7 @@ rtc:
   # ICE-over-TCP fallback candidate. Per LiveKit's own docs this port cannot sit
   # behind a load balancer/TLS - it's published directly on the host in livekit.yml.
   tcp_port: 7881
-  # This deployment is local-only (every *.owncloud.test domain resolves to
-  # 127.0.0.1) - there's no NAT boundary between client and server for STUN-based
-  # external IP discovery to solve, so it's left disabled rather than advertising
-  # a misleading address.
+  # This deployment is local-only, so STUN-based external IP discovery is off.
+  # The address LiveKit advertises for media comes from --node-ip in
+  # docker-compose.yml (LIVEKIT_NODE_IP) instead.
   use_external_ip: false
