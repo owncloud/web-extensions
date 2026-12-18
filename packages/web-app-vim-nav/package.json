@@ -1,6 +1,6 @@
 {
   "name": "web-app-vim-nav",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "ownCloud Vim Navigation",
   "license": "Apache-2.0",
