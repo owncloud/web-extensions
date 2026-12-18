@@ -15,7 +15,7 @@
   "dependencies": {
     "@ownclouders/web-client": "^13.0.0",
     "@ownclouders/web-pkg": "^13.0.0",
-    "@uppy/dashboard": "^5.1.1",
+    "@uppy/dashboard": "^6.0.3",
     "@uppy/google-drive": "^5.1.0",
     "@uppy/onedrive": "^5.1.0",
     "@uppy/webdav": "1.1.1",
