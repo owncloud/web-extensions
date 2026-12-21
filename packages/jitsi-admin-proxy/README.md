@@ -28,6 +28,7 @@ oCIS user.
 | `JITSI_ADMIN_SERVER` | yes | URL of the jitsi-admin `Server` (registered Jitsi/LiveKit backend) new rooms are created on, exactly as registered in jitsi-admin. |
 | `PORT` | no | Listen port, defaults to `3031`. |
 | `ROOM_DURATION_MINUTES` | no | Duration passed to jitsi-admin when creating a room, defaults to `60`. |
+| `JITSI_ADMIN_TIMEZONE` | no | Time zone jitsi-admin runs in, defaults to `Europe/Berlin`. jitsi-admin ignores the offset in a room's start time, so the proxy sends local time in this zone. |
 | `MAX_PARTICIPANTS` | no | Hard cap on participants per request, defaults to `50`. |
 | `RATE_LIMIT_RPM` | no | Requests per user per rolling minute, defaults to `10`. |
 | `REQUEST_TIMEOUT_MS` | no | Timeout for the jitsi-admin API calls, defaults to `15000`. |

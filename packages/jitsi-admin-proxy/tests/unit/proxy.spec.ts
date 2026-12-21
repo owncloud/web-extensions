@@ -7,7 +7,8 @@ import {
   checkRateLimit,
   rateLimitWindows,
   isOriginAllowed,
-  handleRequest
+  handleRequest,
+  formatJitsiAdminDate
 } from '../../src/index.js'
 
 // ---------------------------------------------------------------------------
@@ -340,5 +341,28 @@ describe('handleRequest', () => {
     const body = JSON.parse(res.end.mock.calls[0][0] as string)
     expect(body.invited).toBe(1)
     expect(body.failed).toEqual([{ email: 'b@example.test', error: 'No Server found' }])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// formatJitsiAdminDate
+// ---------------------------------------------------------------------------
+
+describe('formatJitsiAdminDate', () => {
+  it('formats the instant as wall-clock time in the given time zone, without offset', () => {
+    // 21:19:12 UTC is 22:19:12 in Berlin (CET, UTC+1) in December
+    const date = new Date('2026-12-16T21:19:12.345Z')
+    expect(formatJitsiAdminDate(date, 'Europe/Berlin')).toBe('2026-12-16T22:19:12')
+  })
+
+  it('accounts for daylight saving time', () => {
+    // CEST, UTC+2
+    const date = new Date('2026-07-01T10:00:00Z')
+    expect(formatJitsiAdminDate(date, 'Europe/Berlin')).toBe('2026-07-01T12:00:00')
+  })
+
+  it('rolls over the date at midnight', () => {
+    const date = new Date('2026-12-31T23:30:00Z')
+    expect(formatJitsiAdminDate(date, 'Europe/Berlin')).toBe('2027-01-01T00:30:00')
   })
 })

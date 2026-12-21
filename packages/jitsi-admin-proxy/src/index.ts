@@ -14,6 +14,12 @@ const JITSI_ADMIN_API_KEY = process.env.JITSI_ADMIN_API_KEY ?? ''
  */
 const JITSI_ADMIN_SERVER = process.env.JITSI_ADMIN_SERVER ?? ''
 const ROOM_DURATION_MINUTES = parseInt(process.env.ROOM_DURATION_MINUTES ?? '60', 10)
+/**
+ * Time zone jitsi-admin runs in (its PHP default, Europe/Berlin unless changed).
+ * jitsi-admin stores the wall-clock part of `start` and ignores any offset, so
+ * the start time has to be sent as local time in this zone.
+ */
+const JITSI_ADMIN_TIMEZONE = process.env.JITSI_ADMIN_TIMEZONE ?? 'Europe/Berlin'
 const MAX_PARTICIPANTS = parseInt(process.env.MAX_PARTICIPANTS ?? '50', 10)
 const MAX_BODY_BYTES = parseInt(process.env.MAX_BODY_BYTES ?? '65536', 10)
 const RATE_LIMIT_RPM = parseInt(process.env.RATE_LIMIT_RPM ?? '10', 10)
@@ -252,6 +258,28 @@ export type CreateRoomResult =
   | { ok: true; roomId: string }
   | { ok: false; status: number; error: string }
 
+/**
+ * Formats `date` as `YYYY-MM-DDTHH:mm:ss` wall-clock time in `timeZone`, with
+ * no offset, which is the only form jitsi-admin's room API stores correctly.
+ */
+export function formatJitsiAdminDate(date: Date, timeZone: string): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23'
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, p.value])
+  )
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`
+}
+
 export async function createJitsiAdminRoom(
   roomName: string,
   ownerEmail: string | undefined,
@@ -263,7 +291,7 @@ export async function createJitsiAdminRoom(
       name: roomName,
       email: ownerEmail ?? '',
       server: JITSI_ADMIN_SERVER,
-      start: new Date().toISOString(),
+      start: formatJitsiAdminDate(new Date(), JITSI_ADMIN_TIMEZONE),
       duration: String(ROOM_DURATION_MINUTES)
     },
     signal
@@ -333,7 +361,12 @@ export async function handleRequest(
   res.on('error', () => {})
 
   const clientAbortController = new AbortController()
-  req.on('close', () => clientAbortController.abort())
+  // `req` emits 'close' as soon as its body has been consumed, so listening
+  // there aborts every upstream call. A client disconnect shows up as the
+  // response closing before it was fully written.
+  res.on('close', () => {
+    if (!res.writableFinished) clientAbortController.abort()
+  })
 
   setCorsHeaders(res)
 
