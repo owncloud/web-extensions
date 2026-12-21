@@ -14,7 +14,8 @@ which fit the shared file without changing it for everyone else. Run this one st
 
 ## Prerequisites
 
-- Docker with Compose v2
+- Docker with Compose v2. The jitsi-admin images are amd64 only, so on Apple Silicon they run under
+  emulation (slower first start, otherwise fine).
 - The extension itself built: from the repo root, `pnpm --filter jitsi-conference build` (this
   stack mounts `../dist` directly rather than rebuilding it)
 
@@ -28,7 +29,8 @@ which fit the shared file without changing it for everyone else. Run this one st
 
 2. Copy `.env.example` to `.env` and fill in every secret it lists (each has a generation command
    in a comment above it). Leave `JITSI_ADMIN_API_KEY`/`JITSI_ADMIN_SERVER` blank for now - see
-   step 4.
+   step 4. If you want to join calls from Firefox, also set `LIVEKIT_NODE_IP` (see "Joining a call"
+   below).
 
 3. Bring the stack up:
 
@@ -40,16 +42,21 @@ which fit the shared file without changing it for everyone else. Run this one st
    migrations, LiveKit Meet's image building from source). `docker compose ps` should settle with
    everything healthy.
 
-4. **Wiring up jitsi-admin (can't be automated from a compose file):** log into
-   `https://jitsi.owncloud.test` with one of the demo users below (whether a given account lands on
-   jitsi-admin's own admin settings wasn't verified while building this - if `admin` doesn't get you
-   there, jitsi-admin may grant that role to whichever account registers first instead), go to the
-   admin **Server** settings, and register a Server pointing at this stack's LiveKit instance
-   (`https://livekit.owncloud.test`, API key/secret from your `.env`). Copy the API key jitsi-admin
-   generates for that Server and the Server's URL, exactly as you entered it there, into `.env`'s
-   `JITSI_ADMIN_API_KEY` / `JITSI_ADMIN_SERVER`. Every oCIS user who should be able to start a
-   call also needs access to that Server in jitsi-admin (see the proxy README's "Known
-   limitation"). Then:
+4. **Wiring up jitsi-admin (can't be automated from a compose file):**
+
+   1. Log into `https://jitsi.owncloud.test` with one of the demo users below and add a Server.
+      Tick the LiveKit option, enter `livekit.owncloud.test` as its URL, and put your `.env`'s
+      `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` into the App ID / App secret fields.
+   2. Open that Server's enterprise settings (`/server/enterprise?id=<server id>`) and generate an
+      API key there.
+   3. Copy the API key and the Server URL, exactly as you entered it (`livekit.owncloud.test`), into
+      `.env`'s `JITSI_ADMIN_API_KEY` / `JITSI_ADMIN_SERVER`.
+   4. Add every user who should be able to start a call from oCIS to the Server's user list, **including
+      the account that created the Server**. Being the Server's administrator is not enough: the room
+      API only accepts owners who are on that list, and fails with "No Server found" otherwise (see the
+      proxy README's "Known limitation").
+
+   Then:
 
    ```
    docker compose up -d --force-recreate jitsi-admin-proxy
@@ -57,6 +64,50 @@ which fit the shared file without changing it for everyone else. Run this one st
 
    Until this step is done, the extension's "Start video call" menu entry and sidebar panels show
    up fine, but room provisioning (`POST /jitsi-admin-proxy/rooms`) will fail.
+
+## Certificates
+
+Traefik serves its own self-signed certificate for every host, so the browser warns on each of the
+five domains, and you have to accept the warning on all of them (Keycloak and LiveKit too, even
+though you never open them directly). Traefik also regenerates that certificate whenever its
+configuration changes, for example when a container with Traefik labels is recreated. Accepted
+exceptions then stop working: calls show "Disconnected" and logins fail until you accept the new
+certificate again.
+
+To avoid that, create a locally trusted certificate with [mkcert](https://github.com/FiloSottile/mkcert)
+and serve it as Traefik's default from a `docker-compose.override.yml` (git-ignored):
+
+```
+mkcert -install
+mkdir certs.local && cd certs.local
+mkcert -cert-file owncloud.test.pem -key-file owncloud.test-key.pem \
+  ocis.owncloud.test keycloak.owncloud.test jitsi.owncloud.test livekit.owncloud.test meet.owncloud.test
+cat > tls.yml <<'YAML'
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /etc/traefik/certs/owncloud.test.pem
+        keyFile: /etc/traefik/certs/owncloud.test-key.pem
+YAML
+```
+
+In the override, mount `./certs.local` at `/etc/traefik/certs` in the `traefik` service and add
+`--providers.file.filename=/etc/traefik/certs/tls.yml` to its command. Firefox uses its own
+certificate store: restart it after `mkcert -install`.
+
+## Joining a call
+
+The extension only creates rooms in jitsi-admin and sends the invitations. To actually join a call
+on this stack's LiveKit, use LiveKit Meet at `https://meet.owncloud.test`. jitsi-admin's own
+"Start" button opens rooms through Meetling's hosted LiveKit middleware (`livekit.meetling.de`), which
+this stack doesn't include, so it doesn't work here out of the box.
+
+LiveKit tells browsers to send audio and video to `LIVEKIT_NODE_IP` (ports 7881/tcp and
+7882-7889/udp). The default, `127.0.0.1`, works in Chrome. Firefox ignores loopback addresses: the
+call keeps reconnecting and nobody sees the other participants' video. To test with Firefox, set
+`LIVEKIT_NODE_IP` to your machine's LAN IP (macOS: `ipconfig getifaddr en0`) and run
+`docker compose up -d livekit`. Update it when you switch networks.
 
 ## Demo users
 
@@ -76,13 +127,20 @@ accounts too, just not password-guessed here to avoid tripping Keycloak's brute-
 ## Gotchas discovered building this (all already fixed in this compose file - documented here so a
 future upgrade doesn't silently reintroduce them)
 
-- **`CRON_USER_1` must be `docker`, not `root`.** jitsi-admin's own reference compose uses
-  `CRON_USER_1: root` for its per-minute cron job. In the `h2invent/jitsi-admin-main` image, the
-  actual web-serving process runs as uid 1000 (`docker`), not root - if cron runs as root, the very
-  first log write it triggers creates `var/log/prod.log` owned by root, and the web process can
-  never append to it again. Every request that needs to log anything (including the OAuth callback)
-  then 500s, while static pages that don't log anything keep working - which reads as an
-  intermittent bug rather than the permissions issue it actually is.
+- **jitsi-admin images change their runtime between releases.** The images are pinned to 1.6.6.
+  It serves HTTP on port 8080 (nginx) as `nobody`, needs RabbitMQ for Symfony messenger
+  (`RABBITMQ_DSN`, `RABBITMQ_TLS_MODE`), and runs cron with supercronic, which takes the whole
+  crontab line from `CRON_COMMAND_n` and ignores `CRON_SCHEDULE_n`/`CRON_USER_n`. The worker
+  (`app-queu`) inherits a healthcheck that pings php-fpm, so it's disabled there. 1.7.x also needs
+  `APP_RUN_INIT=true` before it runs its database migrations. Check these again when bumping the
+  version.
+- **oCIS needs a few settings behind Traefik with an external IdP.** `PROXY_TLS=false` because
+  Traefik terminates TLS; a CSP that allows Keycloak (`config/ocis/csp.yaml`), or the browser
+  can't reach the login service; and `OCIS_USER_SEARCH_DISPLAYED_ATTRIBUTES=mail`, or the extension
+  can't resolve anyone's email address and invites nobody.
+- **The public hostnames have to work inside the Docker network too.** oCIS, the proxy and
+  jitsi-admin call each other and Keycloak through their public URLs. `/etc/hosts` doesn't apply
+  inside containers, so the names are network aliases of the Traefik service.
 - **`league/oauth2-client` silently ignores `verify: false`.** jitsi-admin's OAuth token exchange to
   Keycloak fails with `cURL error 60: unable to get local issuer certificate` against Keycloak's
   self-signed cert. The obvious fix - `knpu_oauth2_client.http_client_options.verify: false` - has no

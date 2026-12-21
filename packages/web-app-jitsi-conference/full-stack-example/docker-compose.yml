@@ -12,7 +12,10 @@
 # needs don't fit that file's single-host, path-prefix, basic-auth-only
 # convention without changing it for everyone. Run this one standalone.
 x-jitsi-admin-app: &jitsi_admin_app
-  image: h2invent/jitsi-admin-main:latest
+  # Pinned: 1.7.x also needs APP_RUN_INIT=true to run its migrations. The
+  # images are amd64 only, so they run under emulation on Apple Silicon.
+  image: h2invent/jitsi-admin-main:1.6.6
+  platform: linux/amd64
   networks:
     jitsi-example-net:
   environment:
@@ -37,25 +40,17 @@ x-jitsi-admin-app: &jitsi_admin_app
     MERCURE_JWT_SECRET: ${JITSI_ADMIN_MERCURE_JWT_SECRET:?set a real secret - see .env.example}
     WEBSOCKET_SECRET: ${JITSI_ADMIN_MERCURE_JWT_SECRET:?set a real secret - see .env.example}
     MESSENGER_TRANSPORT_DSN: doctrine://default
-    CRON_SCHEDULE_1: "* * * * *"
-    CRON_COMMAND_1: "php /var/www/html/bin/console cron:run"
-    # IMPORTANT: must match the user Apache actually serves requests as in
-    # this image (uid 1000 "docker", not root/www-data) - otherwise the
-    # cron-triggered console command creates var/log/prod.log as root, and
-    # the web process can no longer append to it. Every request that logs
-    # anything then 500s while requests that don't log anything (e.g. static
-    # pages) keep working, which makes this LOOK like an intermittent bug
-    # instead of the permissions issue it actually is. Verify the actual
-    # user by running `id` inside a shell in the running container if this
-    # image's user ever changes.
-    CRON_USER_1: docker
+    # Symfony messenger talks to RabbitMQ; plain AMQP inside the compose network.
+    RABBITMQ_DSN: amqp://guest:guest@rabbitmq:5672/%2f/messages
+    RABBITMQ_TLS_MODE: none
+    # The image writes CRON_COMMAND_n verbatim as a crontab line (supercronic,
+    # running as the same user as nginx/php-fpm), so the schedule goes in here.
+    CRON_COMMAND_1: "* * * * * php /var/www/html/bin/console cron:run"
   restart: unless-stopped
 
 services:
   traefik:
     image: traefik:v3.6.10
-    networks:
-      jitsi-example-net:
     command:
       - "--log.level=${TRAEFIK_LOG_LEVEL:-ERROR}"
       - "--certificatesResolvers.http.acme.email=${TRAEFIK_ACME_MAIL:-example@example.org}"
@@ -73,6 +68,17 @@ services:
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
       - "certs:/certs"
+    # Containers reach each other through the public hostnames (OIDC discovery,
+    # the OAuth token exchange, the proxy calling oCIS and jitsi-admin). Inside
+    # the network those names have to resolve to Traefik, not to 127.0.0.1.
+    networks:
+      jitsi-example-net:
+        aliases:
+          - ${OCIS_DOMAIN:-ocis.owncloud.test}
+          - ${KEYCLOAK_DOMAIN:-keycloak.owncloud.test}
+          - ${JITSI_ADMIN_DOMAIN:-jitsi.owncloud.test}
+          - ${LIVEKIT_DOMAIN:-livekit.owncloud.test}
+          - ${LIVEKIT_MEET_DOMAIN:-meet.owncloud.test}
     restart: unless-stopped
 
   # ---------------------------------------------------------------- oCIS ---
@@ -85,6 +91,14 @@ services:
     environment:
       OCIS_URL: https://${OCIS_DOMAIN:-ocis.owncloud.test}
       OCIS_LOG_LEVEL: error
+      # Traefik terminates TLS and talks plain HTTP to oCIS.
+      PROXY_TLS: "false"
+      # Allows the browser to reach Keycloak, see config/ocis/csp.yaml.
+      PROXY_CSP_CONFIG_FILE_LOCATION: /etc/ocis/csp.yaml
+      # The extension resolves Space members and share recipients to email
+      # addresses via /users/{id}. oCIS only returns "mail" to regular users
+      # when it's listed here.
+      OCIS_USER_SEARCH_DISPLAYED_ATTRIBUTES: "mail"
       IDM_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
       # Keycloak IDP config - same pattern as ocis_full_deploy's keycloak.yml
       PROXY_AUTOPROVISION_ACCOUNTS: "true"
@@ -101,7 +115,6 @@ services:
       WEB_OIDC_SCOPE: "openid profile email acr"
       OCIS_INSECURE: "${INSECURE:-true}"
       WEB_ASSET_APPS_PATH: /web/apps
-      WEB_UI_CONFIG_FILE: /web/config.json
       NOTIFICATIONS_SMTP_HOST: mailserver
       NOTIFICATIONS_SMTP_PORT: 1025
       NOTIFICATIONS_SMTP_SENDER: "oCIS notifications <notifications@${OCIS_DOMAIN:-ocis.owncloud.test}>"
@@ -115,6 +128,7 @@ services:
     volumes:
       - ocis-config:/etc/ocis
       - ./ocis.apps.yaml:/etc/ocis/apps.yaml
+      - ./config/ocis/csp.yaml:/etc/ocis/csp.yaml:ro
       # the extension's own build output - already built via `pnpm --filter
       # jitsi-conference build` from the repo root, no separate build step here
       - ../dist:/web/apps/jitsi-conference
@@ -205,8 +219,10 @@ services:
     depends_on:
       mariadb:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-s", "-f", "-i", "http://localhost:80/health/check"]
+      test: ["CMD", "curl", "-s", "-f", "-i", "http://localhost:8080/health/check"]
       interval: 20s
       timeout: 10s
       start_period: 30s
@@ -216,7 +232,7 @@ services:
       - "traefik.http.routers.app-ja.entrypoints=https"
       - "traefik.http.routers.app-ja.rule=Host(`${JITSI_ADMIN_DOMAIN:-jitsi.owncloud.test}`)"
       - "traefik.http.routers.app-ja.tls.certresolver=http"
-      - "traefik.http.services.app-ja.loadbalancer.server.port=80"
+      - "traefik.http.services.app-ja.loadbalancer.server.port=8080"
       - "traefik.http.services.app-ja.loadbalancer.sticky=true"
       - "traefik.http.services.app-ja.loadbalancer.sticky.cookie.name=jad"
       - "traefik.http.services.app-ja.loadbalancer.sticky.cookie.secure=true"
@@ -238,12 +254,17 @@ services:
     depends_on:
       app-ja:
         condition: service_healthy
+    # The image's built-in healthcheck pings php-fpm, which this CLI worker
+    # never starts.
+    healthcheck:
+      disable: true
     volumes:
       - jitsi_admin_theme_data:/var/www/html/theme
       - "./config/jitsi-admin/knpu_oauth2_client_insecure.yaml:/var/www/html/config/packages/prod/knpu_oauth2_client_insecure.yaml:ro"
 
   websocket-ja:
-    image: h2invent/jitsi-admin-websocket:latest
+    image: h2invent/jitsi-admin-websocket:1.6.6
+    platform: linux/amd64
     hostname: websocket-ja
     networks:
       jitsi-example-net:
@@ -271,6 +292,17 @@ services:
       - jitsi_admin_caddy_config:/config
     restart: unless-stopped
 
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    networks:
+      jitsi-example-net:
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
   # ------------------------------------------------------------ LiveKit ---
   # The meeting backend jitsi-admin schedules rooms on (register it as a
   # "Server" in jitsi-admin's admin settings after this stack is up - that
@@ -285,7 +317,10 @@ services:
 
   livekit:
     image: livekit/livekit-server:latest
-    command: --config /etc/livekit.yaml
+    # The IP LiveKit advertises for media. Its default, the container IP, is
+    # unreachable from the browser. 127.0.0.1 works in Chrome only: Firefox
+    # ignores loopback ICE candidates. See README.md.
+    command: --config /etc/livekit.yaml --node-ip ${LIVEKIT_NODE_IP:-127.0.0.1}
     networks:
       jitsi-example-net:
     depends_on:
