@@ -36,6 +36,8 @@ directives:
   script-src:
     - "'self'"
     - "'unsafe-inline'"
+    # DICOM viewer: cornerstone decodes compressed images with WebAssembly
+    - "'wasm-unsafe-eval'"
     - 'https://www.gstatic.com/'
   style-src:
     - "'self'"
